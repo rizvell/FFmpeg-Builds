@@ -23,10 +23,15 @@ jobs:
       - name: Checkout BtbN build settings
         uses: actions/checkout@v4
 
-      - name: Preflight FFmpeg source (no Docker)
+      - name: Preflight FFmpeg source and BtbN build.sh (no Docker)
         shell: bash
         run: |
           set -euo pipefail
+          test -f build.sh
+          bash -n build.sh
+          grep -Fq 'FFMPEG_REPO="${FFMPEG_REPO_OVERRIDE:-$FFMPEG_REPO}"' build.sh
+          grep -Fq 'GIT_BRANCH="${GIT_BRANCH_OVERRIDE:-$GIT_BRANCH}"' build.sh
+          echo "BtbN build.sh override preflight PASS"
           work="$RUNNER_TEMP/ffmpeg-pr25989-preflight"
           rm -rf "$work"
           git clone --filter=blob:none --no-checkout "$FFMPEG_REPO_OVERRIDE" "$work"
@@ -37,11 +42,11 @@ jobs:
           git -C "$work" cat-file -e "$FFMPEG_SOURCE_COMMIT^{commit}"
           movenc="$work/libavformat/movenc.c"
           test -f "$movenc"
-          test "$(sha256sum "$movenc" | cut -d' ' -f1)" = "$FFMPEG_EXPECTED_MOVENC_SHA256"
+          test "$(sha256sum "$movenc" | cut -d" " -f1)" = "$FFMPEG_EXPECTED_MOVENC_SHA256"
           grep -Fq 'static int chapters_fit_timescale' "$movenc"
           grep -Fq 'static int mov_chapter_timescale' "$movenc"
           grep -Fq 'if (!is_cover_image(st))' "$movenc"
-          echo "preflight PASS: commit=$(git -C "$work" rev-parse HEAD) movenc_sha256=$(sha256sum "$movenc" | cut -d' ' -f1)"
+          echo "preflight PASS: commit=$(git -C "$work" rev-parse HEAD) movenc_sha256=$(sha256sum "$movenc" | cut -d" " -f1)"
 
       - name: Build local BtbN image
         run: |
@@ -52,30 +57,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cp build.sh build-pr25989.sh
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path('build-pr25989.sh')
-          s = p.read_text()
-          marker = '    cd ffmpeg\\n'
-          injected = (\
-              '    cd ffmpeg\\n'\
-              '    git fetch --no-tags origin 46d8f462eeb87ee1f704d8c44a0ee24fca471ad1 8808cb9e08097c9b181240a2db26469758bafafa\\n'\
-              '    git checkout 46d8f462eeb87ee1f704d8c44a0ee24fca471ad1\\n'\
-              '    git checkout 8808cb9e08097c9b181240a2db26469758bafafa -- libavformat/movenc.c\\n')
-          if s.count(marker) != 1:
-              raise SystemExit(f'build.sh layout changed: clone marker count={s.count(marker)}')
-          p.write_text(s.replace(marker, injected, 1))
-          PY
-          FFMPEG_REPO_OVERRIDE="$FFMPEG_REPO_OVERRIDE" \
-          GIT_BRANCH_OVERRIDE="$FFMPEG_SOURCE_BRANCH" \
-          ./build-pr25989.sh win64 gpl-shared
+          FFMPEG_REPO_OVERRIDE="$FFMPEG_REPO_OVERRIDE" GIT_BRANCH_OVERRIDE="$FFMPEG_SOURCE_BRANCH" ./build.sh win64 gpl-shared
 
       - name: Verify artifact
         shell: bash
         run: |
           set -euo pipefail
-          artifact="$(find artifacts -maxdepth 1 -type f -name '*.zip' -print -quit)"
+          artifact="$(find artifacts -maxdepth 1 -type f -name "*.zip" -print -quit)"
           test -n "$artifact"
           sha256sum artifacts/*
 
